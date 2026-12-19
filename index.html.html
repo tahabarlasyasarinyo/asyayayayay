@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>For You</title>
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+
+    body, html {
+        width: 100%;
+        height: 100%;
+        background-color: #07090e;
+        overflow: hidden;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        font-family: 'Courier Prime', monospace;
+    }
+
+    canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        image-rendering: pixelated;
+        cursor: pointer;
+    }
+
+    #apology-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(7, 9, 14, 0.78);
+        backdrop-filter: blur(4px);
+        display: none;
+        justify-content: center;
+        align-items: center;
+        z-index: 20;
+        padding: 20px;
+    }
+    #apology-modal.active { display: flex; animation: fadeIn 0.4s ease-out; }
+
+    @keyframes fadeIn {
+        from { opacity: 0; transform: scale(0.95); }
+        to { opacity: 1; transform: scale(1); }
+    }
+
+    .letter-box {
+        background: #e2bd6b;
+        border: 4px solid #3d2c0e;
+        box-shadow: 0 0 0 4px #a68236, 0 20px 50px rgba(0, 0, 0, 0.85);
+        max-width: 480px;
+        width: 100%;
+        padding: 36px 28px;
+        text-align: center;
+        position: relative;
+        color: #2b1d07;
+    }
+    .letter-box h2 {
+        font-size: clamp(18px, 3vw, 24px);
+        margin-bottom: 16px;
+        letter-spacing: 1px;
+        border-bottom: 2px dashed rgba(58, 42, 16, 0.35);
+        padding-bottom: 12px;
+    }
+    .letter-box p {
+        font-size: clamp(15px, 2.5vw, 18px);
+        line-height: 1.6;
+        margin-bottom: 28px;
+        font-weight: 700;
+    }
+    .btn-group {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 16px;
+        flex-wrap: wrap;
+        min-height: 60px;
+    }
+    button {
+        font-family: 'Courier Prime', monospace;
+        font-weight: 700;
+        border: 3px solid #2b1d07;
+        cursor: pointer;
+        transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), font-size 0.2s ease, padding 0.2s ease;
+    }
+    #btn-forgive {
+        background-color: #1d4ed8;
+        color: #ffffff;
+        padding: 12px 24px;
+        font-size: 16px;
+        box-shadow: 4px 4px 0 #1e3a8a;
+        z-index: 25;
+    }
+    #btn-forgive:hover { background-color: #2563eb; }
+    #btn-reject {
+        background-color: #8c2323;
+        color: #f3e6c8;
+        padding: 12px 20px;
+        font-size: 15px;
+        box-shadow: 4px 4px 0 #4a1010;
+        z-index: 24;
+    }
+
+    #overlay-message {
+        position: fixed;
+        top: 13%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        color: #93c5fd;
+        font-size: clamp(16px, 2.2vw, 26px);
+        letter-spacing: 3px;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        text-shadow: 0 0 12px rgba(59, 130, 246, 0.8), 0 0 25px rgba(29, 78, 216, 0.6);
+        transition: opacity 2.2s ease-in-out, transform 2.5s ease-out;
+        z-index: 10;
+    }
+    #overlay-message.visible { opacity: 1; transform: translate(-50%, -60%); }
+    #overlay-message.fade-out {
+        opacity: 0;
+        transform: translate(-50%, -75%);
+        transition: opacity 2.5s ease-in-out, transform 2.5s ease-in;
+    }
+
+    #hint {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: rgba(212, 185, 118, 0.6);
+        font-size: 13px;
+        letter-spacing: 2px;
+        pointer-events: none;
+        transition: opacity 0.8s ease;
+    }
+</style>
+</head>
+<body>
+
+<div id="overlay-message">maviyi severdin sanırım...</div>
+<div id="hint">[ mektubu açmak için dokun ]</div>
+
+<div id="apology-modal">
+    <div class="letter-box">
+        <h2>Sana Bir Notum Var</h2>
+        <p>Özür dilerim, seni kırmak istemedim.<br>Beni affet...</p>
+        <div class="btn-group">
+            <button id="btn-forgive">Affediyorum</button>
+            <button id="btn-reject">Affetmiyorum</button>
+        </div>
+    </div>
+</div>
+
+<canvas id="scene"></canvas>
+
+<script>
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d', { alpha: false });
+const overlayMsg = document.getElementById('overlay-message');
+const hintEl = document.getElementById('hint');
+const apologyModal = document.getElementById('apology-modal');
+const btnForgive = document.getElementById('btn-forgive');
+const btnReject = document.getElementById('btn-reject');
+
+let width, height;
+let state = 'ENVELOPE';
+let envelopePixels = [];
+let heartParticles = [];
+let ambientDust = [];
+let mouse = { x: -1000, y: -1000 };
+let time = 0;
+let rejectCount = 0;
+
+const lovePhrases = [
+    "Seni seviyorum", "I love you", "Te amo", "Je t'aime", "Ich liebe dich",
+    "Ti amo", "Eu te amo", "愛してる", "사랑해", "我爱你",
+    "Я тебя люблю", "أحبك", "Σ'αγαπώ", "Ik hou van jou", "Jag älskar dig",
+    "Jeg elsker deg", "Jeg elsker dig", "Rakastan sinua", "Kocham Cię", "Miluji tě",
+    "Ľúbim ťa", "Szeretlek", "Te iubesc", "Обичам те", "Volim te",
+    "Ljubim te", "Mən səni sevirəm", "Men seni sevaman", "Мен сені сүйемін", "Ez ji te hez dikim",
+    "אני אוהב אותך", "دوستت دارم", "मैं तुमसे प्यार करता हूँ", "আমি তোমায় ভালোবাসি", "ฉันรักคุณ",
+    "Anh yêu em", "Aku cinta kamu", "Mahal kita", "Nakupenda", "Ngiyakuthanda",
+    "Mi amas vin", "Te quiero", "T'estimo", "Maite zaitut", "Tá grá agam duit",
+    "Ég elska þig", "Es tevi mīlu", "Aš tave myliu", "Ma armastan sind", "მიყვარხარ"
+];
+
+const palette = {
+    bg: '#07090e',
+    paperBase:    [226, 189, 107],
+    paperLight:   [240, 214, 142],
+    paperShadow:  [166, 130, 54],
+    paperDeep:    [122, 90, 32],
+    borderDark:   [61, 44, 14],
+    waxBase:      [140, 35, 35],
+    waxHighlight: [199, 76, 66],
+    waxShadow:    [74, 16, 16],
+    inkColor:     [58, 42, 16]
+};
+
+function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+    if (state === 'ENVELOPE' || state === 'MODAL') {
+        buildDetailedEnvelope();
+        initAmbientDust();
+    } else if (state === 'HEART') {
+        recalculateHeartTargets();
+    }
+}
+
+function hash2D(x, y) {
+    const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+}
+
+const pixelFont = {
+    'F': [
+        [1,1,1,1,1],
+        [1,0,0,0,0],
+        [1,0,0,0,0],
+        [1,1,1,1,0],
+        [1,0,0,0,0],
+        [1,0,0,0,0],
+        [1,0,0,0,0]
+    ],
+    'O': [
+        [0,1,1,1,0],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [0,1,1,1,0]
+    ],
+    'R': [
+        [1,1,1,1,0],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,1,1,1,0],
+        [1,0,1,0,0],
+        [1,0,0,1,0],
+        [1,0,0,0,1]
+    ],
+    'Y': [
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [0,1,0,1,0],
+        [0,0,1,0,0],
+        [0,0,1,0,0],
+        [0,0,1,0,0],
+        [0,0,1,0,0]
+    ],
+    'U': [
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [1,0,0,0,1],
+        [0,1,1,1,0]
+    ]
+};
+
+function buildDetailedEnvelope() {
+    envelopePixels = [];
+    const pixelSize = Math.max(4, Math.floor(Math.min(width, height) / 115));
+    const cols = Math.floor((width * 0.72) / pixelSize);
+    const rows = Math.floor((height * 0.62) / pixelSize);
+
+    const startX = Math.floor((width - cols * pixelSize) / 2);
+    const startY = Math.floor((height - rows * pixelSize) / 2);
+    const cx = Math.floor(cols / 2);
+
+    const heartMap = [
+        [0,1,1,1,0,0,0,1,1,1,0],
+        [1,1,1,1,1,0,1,1,1,1,1],
+        [1,1,1,1,1,1,1,1,1,1,1],
+        [1,1,1,1,1,1,1,1,1,1,1],
+        [1,1,1,1,1,1,1,1,1,1,1],
+        [0,1,1,1,1,1,1,1,1,1,0],
+        [0,0,1,1,1,1,1,1,1,0,0],
+        [0,0,0,1,1,1,1,1,0,0,0],
+        [0,0,0,0,1,1,1,0,0,0,0],
+        [0,0,0,0,0,1,0,0,0,0,0]
+    ];
+
+    const textStr = "FOR YOU";
+    const charW = 5;
+    const charH = 7;
+    const spacing = 2;
+    const totalTextW = textStr.length * (charW + spacing) - spacing;
+    const textStartX = Math.floor(cx - totalTextW / 2);
+    const textStartY = Math.floor(rows * 0.73);
+
+    function isTextPixel(gx, gy) {
+        const relY = gy - textStartY;
+        if (relY < 0 || relY >= charH) return false;
+        const relX = gx - textStartX;
+        if (relX < 0 || relX >= totalTextW) return false;
+        const charIdx = Math.floor(relX / (charW + spacing));
+        const localX = relX % (charW + spacing);
+        if (localX >= charW) return false;
+        const ch = textStr[charIdx];
+        if (!pixelFont[ch]) return false;
+        return pixelFont[ch][relY][localX] === 1;
+    }
+
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const isCorner = (x === 0 && y === 0) || (x === cols - 1 && y === 0) ||
+                             (x === 0 && y === rows - 1) || (x === cols - 1 && y === rows - 1);
+            if (isCorner) continue;
+
+            const noise = (hash2D(x, y) - 0.5) * 22;
+            let r, g, b;
+
+            const normX = x / cols;
+            const normY = y / rows;
+            const topFlapY = (1 - Math.abs(normX - 0.5) * 2) * 0.54;
+            const bottomFlapY = 1 - (1 - Math.abs(normX - 0.5) * 2) * 0.48;
+            const isOuterBorder = x <= 1 || x >= cols - 2 || y <= 1 || y >= rows - 2;
+            const distTopEdge = Math.abs(normY - topFlapY);
+            const distBottomEdge = Math.abs(normY - bottomFlapY);
+
+            if (isOuterBorder) {
+                [r, g, b] = palette.borderDark;
+            } else if (normY < topFlapY) {
+                const shade = 1 - (normY / topFlapY) * 0.12;
+                r = palette.paperLight[0] * shade + noise;
+                g = palette.paperLight[1] * shade + noise;
+                b = palette.paperLight[2] * shade + noise;
+                if (distTopEdge < 0.015) {
+                    [r, g, b] = palette.paperLight;
+                }
+            } else if (distTopEdge < 0.025 && normY >= topFlapY) {
+                [r, g, b] = palette.paperDeep;
+            } else if (normY > bottomFlapY) {
+                if (distBottomEdge < 0.016) {
+                    [r, g, b] = palette.paperShadow;
+                } else {
+                    r = palette.paperBase[0] + noise;
+                    g = palette.paperBase[1] + noise;
+                    b = palette.paperBase[2] + noise;
+                }
+            } else {
+                r = palette.paperShadow[0] + 18 + noise;
+                g = palette.paperShadow[1] + 15 + noise;
+                b = palette.paperShadow[2] + 8 + noise;
+            }
+
+            const sealCenterY = Math.floor(rows * 0.53);
+            const hx = x - (cx - 5);
+            const hy = y - (sealCenterY - 5);
+            if (hy >= 0 && hy < heartMap.length && hx >= 0 && hx < heartMap[0].length) {
+                if (heartMap[hy][hx] === 1) {
+                    if (hy <= 3 && hx <= 4) {
+                        [r, g, b] = palette.waxHighlight;
+                    } else if (hy >= 7 || hx >= 8) {
+                        [r, g, b] = palette.waxShadow;
+                    } else {
+                        [r, g, b] = palette.waxBase;
+                    }
+                }
+            }
+
+            if (isTextPixel(x, y)) {
+                r = palette.inkColor[0] + noise * 0.3;
+                g = palette.inkColor[1] + noise * 0.3;
+                b = palette.inkColor[2] + noise * 0.3;
+            }
+
+            r = Math.max(0, Math.min(255, Math.round(r)));
+            g = Math.max(0, Math.min(255, Math.round(g)));
+            b = Math.max(0, Math.min(255, Math.round(b)));
+
+            envelopePixels.push({
+                x: startX + x * pixelSize,
+                y: startY + y * pixelSize,
+                size: pixelSize,
+                color: `rgb(${r},${g},${b})`,
+                vx: 0,
+                vy: 0,
+                meltDelay: (y / rows) * 35 + Math.abs(x - cx) * 0.3 + Math.random() * 18,
+                alpha: 1
+            });
+        }
+    }
+}
+
+let heartCX = 0, heartCY = 0;
+
+function heartUnit(t) {
+    return {
+        x: 16 * Math.pow(Math.sin(t), 3),
+        y: -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) - 2.5
+    };
+}
+
+function buildHeartLayout() {
+    const minDim = Math.min(width, height);
+    const s = Math.min(width / 36, height / 34);
+    const cx = width / 2, cy = height / 2;
+    heartCX = cx; heartCY = cy;
+
+    const fs = Math.max(9, Math.min(18, Math.floor(minDim / 60)));
+    ctx.font = `700 ${fs}px 'Courier Prime', monospace`;
+    const gap = fs * 0.9;
+    const measure = (t) => ctx.measureText(t).width;
+    let pi = 0;
+    const nextPhrase = () => lovePhrases[(pi++) % lovePhrases.length];
+    const items = [];
+
+    const N = 720;
+    const poly = [];
+    for (let i = 0; i <= N; i++) {
+        const u = heartUnit((i / N) * Math.PI * 2);
+        poly.push({ x: cx + u.x * s, y: cy + u.y * s });
+    }
+    const cum = [0];
+    for (let i = 1; i <= N; i++) {
+        cum[i] = cum[i - 1] + Math.hypot(poly[i].x - poly[i - 1].x, poly[i].y - poly[i - 1].y);
+    }
+    const total = cum[N];
+
+    // Dış çizgi: kelimeler kalbin kenarı boyunca eşit aralıkla dizilir
+    const edgeWords = [];
+    let sumW = 0;
+    while (true) {
+        const text = nextPhrase();
+        const w = measure(text);
+        if (sumW + w + (edgeWords.length + 1) * gap > total) break;
+        edgeWords.push({ text, w });
+        sumW += w;
+    }
+    const edgeGap = (total - sumW) / edgeWords.length;
+    let pos = edgeGap / 2;
+    for (const ew of edgeWords) {
+        const mid = pos + ew.w / 2;
+        let k = 1;
+        while (k < N && cum[k] < mid) k++;
+        const a = poly[k - 1], b = poly[k];
+        const f = (mid - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1);
+        let ang = Math.atan2(b.y - a.y, b.x - a.x);
+        if (Math.cos(ang) < 0) ang += Math.PI;
+        items.push({ text: ew.text, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, angle: ang, fs, outline: true });
+        pos += ew.w + edgeGap;
+    }
+
+    // İç dolgu: satır satır, her satır kalbin genişliğine tam oturur
+    const k = Math.max(0.6, Math.min(0.95, 1 - (fs * 2.2) / (13 * s)));
+    const inner = poly.map(p => ({ x: cx + (p.x - cx) * k, y: cy + (p.y - cy) * k }));
+    let ymin = Infinity, ymax = -Infinity;
+    for (const p of inner) { ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y); }
+    const rowH = fs * 1.75;
+
+    for (let y = ymin + rowH * 0.6; y < ymax - rowH * 0.3; y += rowH) {
+        const xs = [];
+        for (let i = 0; i < N; i++) {
+            const a = inner[i], b = inner[i + 1];
+            if ((a.y <= y) !== (b.y <= y)) xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+        }
+        xs.sort((p, q) => p - q);
+        for (let j = 0; j + 1 < xs.length; j += 2) {
+            const x0 = xs[j] + fs * 0.5, x1 = xs[j + 1] - fs * 0.5;
+            const span = x1 - x0;
+            if (span < fs * 3) continue;
+            const words = [];
+            let sum = 0;
+            while (true) {
+                let text = nextPhrase(), w = measure(text), tries = 0;
+                while (sum + w + words.length * gap > span && tries < 8) {
+                    text = nextPhrase(); w = measure(text); tries++;
+                }
+                if (sum + w + words.length * gap > span) break;
+                words.push({ text, w });
+                sum += w;
+            }
+            if (!words.length) continue;
+            const n = words.length;
+            const g = n > 1 ? Math.min((span - sum) / (n - 1), gap * 2.5) : 0;
+            let x = x0 + (span - (sum + g * (n - 1))) / 2;
+            for (const wd of words) {
+                items.push({ text: wd.text, x: x + wd.w / 2, y, angle: 0, fs, outline: false });
+                x += wd.w + g;
+            }
+        }
+    }
+    return items;
+}
+
+function initHeartParticles() {
+    const items = buildHeartLayout();
+    const edgeShades = ['#7dd3fc', '#93c5fd', '#bfdbfe'];
+    const blueShades = ['#38bdf8', '#60a5fa', '#2563eb', '#93c5fd', '#1d4ed8', '#7dd3fc'];
+    heartParticles = items.map(it => {
+        const src = envelopePixels[Math.floor(Math.random() * envelopePixels.length)];
+        const pool = it.outline ? edgeShades : blueShades;
+        return {
+            x: src ? src.x : heartCX + (Math.random() - 0.5) * 300,
+            y: src ? src.y : heartCY + (Math.random() - 0.5) * 200,
+            tx: it.x,
+            ty: it.y,
+            angle: it.angle,
+            vx: (Math.random() - 0.5) * 14,
+            vy: (Math.random() - 0.5) * 14 - 4,
+            text: it.text,
+            color: pool[Math.floor(Math.random() * pool.length)],
+            fontSize: it.fs,
+            alpha: 0,
+            targetAlpha: it.outline ? 0.95 : 0.75 + Math.random() * 0.2,
+            ease: 0.025 + Math.random() * 0.03,
+            phase: Math.random() * Math.PI * 2
+        };
+    });
+}
+
+function recalculateHeartTargets() {
+    initHeartParticles();
+}
+
+function initAmbientDust() {
+    ambientDust = [];
+    for (let i = 0; i < 65; i++) {
+        ambientDust.push({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            size: Math.random() * 2 + 1,
+            speedY: -0.15 - Math.random() * 0.35,
+            speedX: (Math.random() - 0.5) * 0.25,
+            alpha: Math.random() * 0.35
+        });
+    }
+}
+
+function openEnvelopeModal() {
+    if (state !== 'ENVELOPE') return;
+    state = 'MODAL';
+    hintEl.style.opacity = '0';
+    apologyModal.classList.add('active');
+}
+
+btnReject.addEventListener('click', (e) => {
+    e.stopPropagation();
+    rejectCount++;
+
+    const newFontSize = 16 + rejectCount * 11;
+    const newPadY = 12 + rejectCount * 8;
+    const newPadX = 24 + rejectCount * 14;
+    btnForgive.style.fontSize = `${newFontSize}px`;
+    btnForgive.style.padding = `${newPadY}px ${newPadX}px`;
+
+    const shrinkScale = Math.max(0, 1 - rejectCount * 0.16);
+    btnReject.style.transform = `scale(${shrinkScale})`;
+
+    if (shrinkScale <= 0.15 || rejectCount >= 6) {
+        btnReject.style.display = 'none';
+        btnForgive.style.position = 'fixed';
+        btnForgive.style.inset = '0';
+        btnForgive.style.width = '100vw';
+        btnForgive.style.height = '100vh';
+        btnForgive.style.fontSize = 'clamp(28px, 6vw, 64px)';
+        btnForgive.textContent = 'AFFEDİYORUM ❤️';
+    }
+});
+
+btnForgive.addEventListener('click', (e) => {
+    e.stopPropagation();
+    apologyModal.classList.remove('active');
+    state = 'MELTING';
+
+    setTimeout(() => {
+        initHeartParticles();
+        state = 'HEART';
+
+        setTimeout(() => {
+            overlayMsg.classList.add('visible');
+            setTimeout(() => {
+                overlayMsg.classList.remove('visible');
+                overlayMsg.classList.add('fade-out');
+            }, 4500);
+        }, 1400);
+    }, 1650);
+});
+
+canvas.addEventListener('click', openEnvelopeModal);
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    openEnvelopeModal();
+    if (e.touches[0]) {
+        mouse.x = e.touches[0].clientX;
+        mouse.y = e.touches[0].clientY;
+    }
+}, { passive: false });
+canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (e.touches[0]) {
+        mouse.x = e.touches[0].clientX;
+        mouse.y = e.touches[0].clientY;
+    }
+}, { passive: false });
+window.addEventListener('mousemove', (e) => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+});
+window.addEventListener('resize', resize);
+
+function animate() {
+    time += 0.02;
+
+    ctx.fillStyle = (state === 'ENVELOPE' || state === 'MODAL') ? '#07090e' : 'rgba(7, 9, 14, 0.35)';
+    ctx.fillRect(0, 0, width, height);
+
+    for (const d of ambientDust) {
+        d.y += d.speedY;
+        d.x += d.speedX;
+        if (d.y < 0) d.y = height;
+        if (d.x < 0) d.x = width;
+        if (d.x > width) d.x = 0;
+        ctx.fillStyle = state === 'HEART'
+            ? `rgba(96, 165, 250, ${d.alpha * 0.7})`
+            : `rgba(216, 178, 86, ${d.alpha * 0.5})`;
+        ctx.fillRect(d.x, d.y, d.size, d.size);
+    }
+
+    if (state === 'ENVELOPE' || state === 'MODAL' || state === 'MELTING' || state === 'HEART') {
+        for (let i = 0; i < envelopePixels.length; i++) {
+            const p = envelopePixels[i];
+            if (p.alpha <= 0.01) continue;
+
+            if (state === 'MELTING' || state === 'HEART') {
+                if (p.meltDelay > 0) {
+                    p.meltDelay -= 1.2;
+                } else {
+                    p.vy += 0.045;
+                    p.vx += (Math.random() - 0.5) * 0.45 + Math.sin(time * 3 + p.y * 0.02) * 0.15;
+                    if (p.vy > 1.4) p.vy -= 0.16;
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.alpha -= 0.014;
+                    p.size = Math.max(1.5, p.size * 0.985);
+                }
+            }
+
+            ctx.globalAlpha = Math.max(0, p.alpha);
+            ctx.fillStyle = p.color;
+            ctx.fillRect(Math.floor(p.x), Math.floor(p.y), Math.ceil(p.size), Math.ceil(p.size));
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    if (state === 'HEART') {
+        const beat = 1 + Math.sin(time * 2.6) * 0.025 + Math.sin(time * 5.2) * 0.01;
+        const centerX = heartCX;
+        const centerY = heartCY;
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < heartParticles.length; i++) {
+            const p = heartParticles[i];
+            const pulsedTx = centerX + (p.tx - centerX) * beat;
+            const pulsedTy = centerY + (p.ty - centerY) * beat;
+
+            const dx = mouse.x - p.x;
+            const dy = mouse.y - p.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            let repelX = 0, repelY = 0;
+            if (dist < 110 && dist > 0.001) {
+                const force = (110 - dist) / 110;
+                repelX = -(dx / dist) * force * 18;
+                repelY = -(dy / dist) * force * 18;
+            }
+
+            p.vx = (p.vx + (pulsedTx + repelX - p.x) * p.ease) * 0.84;
+            p.vy = (p.vy + (pulsedTy + repelY - p.y) * p.ease) * 0.84;
+            p.x += p.vx;
+            p.y += p.vy;
+
+            if (p.alpha < p.targetAlpha) p.alpha += 0.015;
+            const twinkle = 0.85 + Math.sin(time * 2 + p.phase) * 0.15;
+
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, p.alpha * twinkle);
+            ctx.font = `700 ${p.fontSize}px 'Courier Prime', monospace`;
+            ctx.fillStyle = p.color;
+            ctx.shadowColor = '#2563eb';
+            ctx.shadowBlur = 6;
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.angle);
+            ctx.fillText(p.text, 0, 0);
+            ctx.restore();
+        }
+    }
+
+    requestAnimationFrame(animate);
+}
+
+resize();
+animate();
+</script>
+</body>
+</html>
